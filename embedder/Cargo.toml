@@ -13,6 +13,14 @@ clap = { version = "4", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 anyhow = "1"
+# Força a árvore de dependências a linkar OpenSSL estaticamente (compilado
+# do source) em vez de exigir libssl-dev/pkg-config do sistema em build-time
+# e uma libssl.so em runtime. `hf-hub`/`ureq` (via fastembed) usam
+# native-tls, que em Linux cai para OpenSSL — sem isso, o build falha em
+# builders Linux que não tenham OpenSSL instalado (ex.: o Dockerfile), e
+# mesmo instalando, uma imagem runtime distroless não teria a lib
+# dinâmica. Ver docs/trade-offs.md.
+openssl = { version = "0.10", features = ["vendored"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full"] }

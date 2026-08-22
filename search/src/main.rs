@@ -11,15 +11,51 @@ use search::vault;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use tonic::transport::Server;
+
+const EMBEDDER_READY_RETRIES: u32 = 30;
+const EMBEDDER_READY_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Estimativa de tokens a partir de contagem de caracteres (~3.5
 /// chars/token) — mesma heurística usada no demo original em Go, para que
 /// os números continuem comparáveis entre as duas versões.
 fn estimate_tokens(chars: usize) -> usize {
     (chars as f64 / 3.5) as usize
+}
+
+/// Espera o `Embedder` ficar pronto, tentando por até ~30s antes de
+/// desistir.
+///
+/// Em `docker compose up`, não há garantia de que o container do
+/// `Embedder` já esteja aceitando conexões gRPC quando o `Search` sobe —
+/// `depends_on` só garante ordem de start, não prontidão, e um download
+/// de modelo a frio pode levar dezenas de segundos. Um `?` direto na
+/// primeira tentativa faria o `Search` crashar de cara nesse cenário.
+/// Isso é um problema real de qualquer sistema distribuído com
+/// dependências entre serviços, não um workaround específico de Docker.
+async fn wait_for_embedder(embedder: &EmbedderHandle) -> anyhow::Result<usize> {
+    let mut last_err = None;
+    for attempt in 1..=EMBEDDER_READY_RETRIES {
+        match embedder.probe_dimensions().await {
+            Ok(dims) => return Ok(dims),
+            Err(err) => {
+                tracing::warn!(
+                    attempt,
+                    max_attempts = EMBEDDER_READY_RETRIES,
+                    %err,
+                    "Embedder ainda não respondeu, tentando de novo..."
+                );
+                last_err = Some(err);
+                tokio::time::sleep(EMBEDDER_READY_RETRY_INTERVAL).await;
+            }
+        }
+    }
+    Err(anyhow::anyhow!(
+        "Embedder não respondeu após {EMBEDDER_READY_RETRIES} tentativas: {:?}",
+        last_err
+    ))
 }
 
 /// Serviço de busca semântica sobre um vault de notas Markdown. Mantém o
@@ -60,7 +96,7 @@ async fn main() -> anyhow::Result<()> {
 
     tracing::info!(embedder_addr = %cli.embedder_addr, "conectando ao Embedder...");
     let embedder = EmbedderHandle::connect_lazy(cli.embedder_addr)?;
-    let dims = embedder.probe_dimensions().await?;
+    let dims = wait_for_embedder(&embedder).await?;
     tracing::info!(
         dims,
         "Embedder respondeu — dimensão do vetor detectada automaticamente"

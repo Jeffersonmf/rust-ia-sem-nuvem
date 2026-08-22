@@ -1,0 +1,6 @@
+target
+.git
+.github
+**/.fastembed_cache
+docs
+*.md

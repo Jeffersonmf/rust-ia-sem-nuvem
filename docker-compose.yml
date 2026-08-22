@@ -1,0 +1,38 @@
+services:
+  embedder:
+    build:
+      context: .
+      dockerfile: embedder/Dockerfile
+    ports:
+      - "50051:50051"
+    volumes:
+      # Reaproveita (ou cria) o cache do modelo no host — evita rebaixar
+      # ~130MB toda vez que os containers sobem.
+      - ./embedder/.fastembed_cache:/data/model-cache
+    command: ["--addr", "0.0.0.0:50051", "--cache-dir", "/data/model-cache"]
+
+  # Sem healthcheck no embedder: as imagens são `distroless`/`scratch` de
+  # propósito (sem shell, sem curl/nc) — não há como rodar um `CMD` de
+  # verificação sem inflar a imagem só para isso. Em vez de simular uma
+  # prontidão que a imagem não consegue provar de dentro, o `search`
+  # tolera o embedder não estar pronto ainda: ele tenta se conectar com
+  # retry/backoff no próprio boot (`wait_for_embedder` em `main.rs`) — ver
+  # docs/trade-offs.md.
+  search:
+    build:
+      context: .
+      dockerfile: search/Dockerfile
+    depends_on:
+      - embedder
+    ports:
+      - "50052:50052" # gRPC
+      - "8000:8000" # MCP (streamable HTTP, /mcp)
+    volumes:
+      - ./vault-fixture/tasks:/data/vault:ro
+    command:
+      [
+        "--addr", "0.0.0.0:50052",
+        "--mcp-addr", "0.0.0.0:8000",
+        "--embedder-addr", "http://embedder:50051",
+        "--vault-dir", "/data/vault",
+      ]

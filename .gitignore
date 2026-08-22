@@ -1,2 +1,5 @@
 /target
 **/.fastembed_cache
+# Estado local do app Obsidian, se alguém abrir vault-fixture/ como vault.
+.obsidian/
+*.canvas
