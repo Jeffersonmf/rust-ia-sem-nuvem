@@ -5,7 +5,7 @@
 - Responsável: Backlog
 
 ## Contexto
-O contrato da NexCore listava "notificação de envio por e-mail" como entregue. Na prática, `internal/notification/shipping_notifier.go` só grava um log local e retorna sucesso — nenhum e-mail é enviado. Clientes não sabem quando o pedido despachou, gerando volume alto de chamados "cadê meu pedido".
+O contrato da Consultoria Terceirizada listava "notificação de envio por e-mail" como entregue. Na prática, `internal/notification/shipping_notifier.go` só grava um log local e retorna sucesso — nenhum e-mail é enviado. Clientes não sabem quando o pedido despachou, gerando volume alto de chamados "cadê meu pedido".
 
 ## Critérios de Aceite
 1. E-mail real deve ser disparado ao mudar status do pedido para "enviado".

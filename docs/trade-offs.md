@@ -48,12 +48,12 @@ Por isso as duas fachadas coexistem sobre o mesmo domínio
 outra — ver `src/service.rs` (gRPC) e `src/mcp.rs` (MCP), ambos
 delgados, sem lógica de negócio própria.
 
-## 4. Vault de fixture reaproveita a narrativa "ZYX Commerce / NexCore" do demo original
+## 4. Vault de fixture reaproveita a narrativa "XYZ Company / Consultoria Terceirizada" do demo original
 
 `vault-fixture/tasks/` usa o mesmo formato de ticket de engenharia
 (Status/Contexto/Critérios de Aceite/Especificações Técnicas) e a mesma
-história fictícia (empresa fictícia ZYX Commerce, consultoria fictícia
-NexCore) do vault do demo original em Go — criada por mim para aquele
+história fictícia (empresa fictícia XYZ Company, consultoria fictícia
+Consultoria Terceirizada) do vault do demo original em Go — criada por mim para aquele
 talk, então livre para reaproveitar. O conteúdo de cada task individual
 foi escrito de novo (não é uma cópia literal do vault original), mas a
 premissa e o formato são deliberadamente os mesmos: dá um vault

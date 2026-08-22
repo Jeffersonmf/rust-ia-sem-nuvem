@@ -5,7 +5,7 @@
 - Responsável: Backlog
 
 ## Contexto
-O formulário de cadastro aceita qualquer string de 11 dígitos como CPF, inclusive sequências óbvias como "00000000000" ou "11111111111". O contrato da NexCore listava "validação de documentos" como entregue.
+O formulário de cadastro aceita qualquer string de 11 dígitos como CPF, inclusive sequências óbvias como "00000000000" ou "11111111111". O contrato da Consultoria Terceirizada listava "validação de documentos" como entregue.
 
 ## Critérios de Aceite
 1. Rejeitar CPFs com todos os dígitos iguais.

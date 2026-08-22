@@ -7,6 +7,8 @@
 ![MCP](https://img.shields.io/badge/MCP-Cline%20compatible-9cf.svg)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey.svg)
 
+**por [Jefferson Marchetti](mailto:jeffersonm.ferreira@gmail.com)**
+
 Busca semântica local — sem nenhuma chamada de rede pra fora da própria
 máquina, sem GPU de nuvem, sem API paga — sobre um vault de notas
 (estilo Obsidian), em dois microsserviços Rust que conversam por gRPC e
@@ -223,13 +225,13 @@ Resumo — detalhes completos em [`docs/trade-offs.md`](./docs/trade-offs.md):
 1. **BGE-small (384 dim)**, não `embeddinggemma-300m` (768 dim, do demo original) — footprint vs. robustez, documentado.
 2. **Busca exata paralela (Rayon)**, não HNSW/DuckDB — o próprio demo original, na mesma escala de vault, já mostrava que ANN seria over-engineering aqui.
 3. **gRPC interno + MCP na borda** — protocolo certo pra cada audiência, não um substituindo o outro.
-4. **Vault de fixture reaproveita o formato e a narrativa fictícia (ZYX Commerce/NexCore) do demo original** — conteúdo de cada task escrito de novo, premissa e formato mantidos de propósito.
+4. **Vault de fixture reaproveita o formato e a narrativa fictícia (XYZ Company/Consultoria Terceirizada) do demo original** — conteúdo de cada task escrito de novo, premissa e formato mantidos de propósito.
 5. **OpenSSL vendorizado no `embedder`** — evita depender de `libssl.so` numa imagem `distroless` sem gerenciador de pacotes.
 6. **Sem healthcheck Docker no `embedder`** — imagem sem shell; resiliência via retry no boot do `search`, não um `HEALTHCHECK` fingido.
 
 ## Licença
 
-MIT
+[MIT](./LICENSE)
 
 ## Contato
 

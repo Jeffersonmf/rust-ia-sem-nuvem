@@ -5,7 +5,7 @@
 - Responsável: Backlog
 
 ## Contexto
-O formulário de cadastro aceita qualquer senha, incluindo "123456" ou a string vazia enviada diretamente via API (o frontend valida, mas a API não). Auditoria encontrou múltiplas contas de teste da própria NexCore com senha vazia ainda ativas em produção.
+O formulário de cadastro aceita qualquer senha, incluindo "123456" ou a string vazia enviada diretamente via API (o frontend valida, mas a API não). Auditoria encontrou múltiplas contas de teste da própria Consultoria Terceirizada com senha vazia ainda ativas em produção.
 
 ## Critérios de Aceite
 1. API deve rejeitar senhas com menos de 10 caracteres.
