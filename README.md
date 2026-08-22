@@ -193,6 +193,12 @@ Resumo. Detalhes e alternativas consideradas em
 6. **Health check**: não implementado na imagem do `embedder` (imagem
    `distroless`, sem shell). A resiliência é implementada via retry no
    boot do `search`.
+7. **Tool-calling em teste manual**: modelos locais menores (testado com
+   `gpt-oss-20b` via Kronk) mostraram confiabilidade inferior a modelos
+   como Claude na orquestração de múltiplas tools simultâneas no Cline.
+   A integração MCP em si foi validada de forma isolada e funciona
+   corretamente; a limitação está na seleção de tool pelo modelo
+   orquestrador, não neste projeto.
 
 ## Licença
 
