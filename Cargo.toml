@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["proto", "embedder", "search"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+authors = ["Jefferson Marchetti <jeffersonm.ferreira@gmail.com>"]
+license = "MIT"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

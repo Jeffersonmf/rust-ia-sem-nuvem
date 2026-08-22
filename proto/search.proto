@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package search.v1;
+
+// Serviço de busca semântica sobre um vault de notas (ex.: Obsidian).
+// Mantém o índice vetorial em memória e delega a vetorização de texto ao
+// serviço `embedder` via gRPC — nenhum dos dois serviços sabe nada sobre
+// a implementação interna do outro além deste contrato.
+service Search {
+  // Indexa uma nota (ou reindexa, se `note_id` já existir).
+  rpc IndexNote(IndexNoteRequest) returns (IndexNoteResponse);
+
+  // Busca semântica: `query` é embedado (chamando o Embedder) e comparado
+  // por similaridade de cosseno contra todas as notas indexadas.
+  rpc Search(SearchRequest) returns (SearchResponse);
+
+  // RPC de streaming server-side: empurra um snapshot de métricas a cada
+  // `interval_ms`, enquanto o cliente mantiver o stream aberto. Existe ao
+  // lado do `/metrics` Prometheus (scraping tradicional) para casos que
+  // querem métricas ao vivo sem polling — ex. um dashboard ou CLI.
+  rpc StreamMetrics(StreamMetricsRequest) returns (stream MetricsSnapshot);
+}
+
+message IndexNoteRequest {
+  string note_id = 1;
+  string title = 2;
+  string content = 3;
+}
+
+message IndexNoteResponse {
+  bool ok = 1;
+}
+
+message SearchRequest {
+  string query = 1;
+  uint32 top_k = 2;
+}
+
+message SearchResult {
+  string note_id = 1;
+  string title = 2;
+  string snippet = 3;
+  float score = 4;
+}
+
+message SearchResponse {
+  repeated SearchResult results = 1;
+}
+
+message StreamMetricsRequest {
+  uint32 interval_ms = 1;
+}
+
+message MetricsSnapshot {
+  uint64 queries_total = 1;
+  double queries_per_second = 2;
+  double p50_latency_ms = 3;
+  double p99_latency_ms = 4;
+  uint64 indexed_notes = 5;
+  uint64 uptime_seconds = 6;
+}

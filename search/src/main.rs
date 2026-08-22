@@ -1,0 +1,128 @@
+use clap::Parser;
+use proto::search::search_server::SearchServer;
+use search::embedder_client::EmbedderHandle;
+use search::index::{IndexedNote, VectorIndex};
+use search::metrics::Metrics;
+use search::service::SearchService;
+use search::vault;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
+use tonic::transport::Server;
+
+/// Estimativa de tokens a partir de contagem de caracteres (~3.5
+/// chars/token) — mesma heurística usada no demo original em Go, para que
+/// os números continuem comparáveis entre as duas versões.
+fn estimate_tokens(chars: usize) -> usize {
+    (chars as f64 / 3.5) as usize
+}
+
+/// Serviço de busca semântica sobre um vault de notas Markdown. Mantém o
+/// índice vetorial em memória, delega embeddings ao serviço `Embedder`
+/// via gRPC, e busca por similaridade de cosseno em paralelo (Rayon).
+#[derive(Debug, Parser)]
+#[command(name = "search", version, about)]
+struct Cli {
+    /// Endereço em que o servidor gRPC escuta.
+    #[arg(long, default_value = "0.0.0.0:50052")]
+    addr: SocketAddr,
+
+    /// Endereço gRPC do serviço Embedder.
+    #[arg(long, default_value = "http://localhost:50051")]
+    embedder_addr: String,
+
+    /// Diretório de um vault (Markdown, ex.: estilo Obsidian) para indexar
+    /// no boot. Se omitido, o índice começa vazio e é populado só via
+    /// RPC `IndexNote`.
+    #[arg(long)]
+    vault_dir: Option<PathBuf>,
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .init();
+
+    let cli = Cli::parse();
+
+    tracing::info!(embedder_addr = %cli.embedder_addr, "conectando ao Embedder...");
+    let embedder = EmbedderHandle::connect_lazy(cli.embedder_addr)?;
+    let dims = embedder.probe_dimensions().await?;
+    tracing::info!(
+        dims,
+        "Embedder respondeu — dimensão do vetor detectada automaticamente"
+    );
+
+    let index = Arc::new(VectorIndex::new());
+    let metrics = Arc::new(Metrics::new());
+
+    // Readiness gate: toda a indexação do vault acontece ANTES do bind da
+    // porta gRPC — nenhuma requisição é aceita contra um índice
+    // parcialmente populado. Mesma ordem de boot da versão Go original
+    // (mcp_vault/cmd/smart/main.go): carregar modelo -> carregar docs ->
+    // embedar tudo -> construir índice -> só então escutar.
+    if let Some(vault_dir) = &cli.vault_dir {
+        index_vault(vault_dir, &embedder, &index).await?;
+    }
+
+    let service = SearchService::new(embedder, Arc::clone(&index), metrics);
+
+    tracing::info!(addr = %cli.addr, indexed_notes = index.len(), "Search ouvindo");
+    Server::builder()
+        .add_service(SearchServer::new(service))
+        .serve_with_shutdown(cli.addr, shutdown_signal())
+        .await?;
+
+    Ok(())
+}
+
+async fn index_vault(
+    vault_dir: &Path,
+    embedder: &EmbedderHandle,
+    index: &VectorIndex,
+) -> anyhow::Result<()> {
+    tracing::info!(vault_dir = %vault_dir.display(), "carregando vault...");
+    let notes = vault::load_dir(vault_dir)?;
+
+    let total_chars: usize = notes.iter().map(|n| n.content.len()).sum();
+    tracing::info!(
+        notes = notes.len(),
+        total_chars,
+        naive_concat_est_tokens = estimate_tokens(total_chars),
+        "vault carregado — isso é o custo do modo ingênuo (concatenar tudo em toda query)"
+    );
+
+    // Embeda o vault inteiro numa única chamada em lote — throughput
+    // importa aqui, não latência individual por nota (contraste com
+    // `search`, que embeda uma query por vez porque latência é o que
+    // importa nesse caminho).
+    let start = Instant::now();
+    let contents: Vec<String> = notes.iter().map(|n| n.content.clone()).collect();
+    let vectors = embedder.embed_many(contents).await?;
+
+    for (note, vector) in notes.into_iter().zip(vectors) {
+        index.upsert(IndexedNote {
+            note_id: note.note_id,
+            title: note.title,
+            content: note.content,
+            vector,
+        });
+    }
+
+    tracing::info!(
+        elapsed = ?start.elapsed(),
+        indexed_notes = index.len(),
+        "índice pronto — cada busca agora custa só o top-k retornado, não o vault inteiro"
+    );
+
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    tokio::signal::ctrl_c()
+        .await
+        .expect("falha ao instalar o handler de Ctrl+C");
+    tracing::info!("sinal de encerramento recebido, desligando graciosamente...");
+}

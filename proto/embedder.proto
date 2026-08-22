@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package embedder.v1;
+
+// Serviço de embeddings: transforma texto em vetores, localmente, sem
+// nenhuma chamada externa a uma API de nuvem. Consumido internamente pelo
+// serviço `search` — nunca exposto fora da rede interna dos serviços.
+service Embedder {
+  // Embeda um único texto. Usado para queries de busca (latência importa
+  // mais que throughput aqui).
+  rpc Embed(EmbedRequest) returns (EmbedResponse);
+
+  // Embeda vários textos de uma vez, processados em lote pelo modelo
+  // (throughput importa mais que latência individual aqui). Usado ao
+  // indexar um vault inteiro.
+  rpc EmbedBatch(EmbedBatchRequest) returns (EmbedBatchResponse);
+}
+
+message EmbedRequest {
+  string text = 1;
+}
+
+message EmbedResponse {
+  repeated float vector = 1;
+}
+
+message EmbedBatchRequest {
+  repeated string texts = 1;
+}
+
+message EmbedBatchResponse {
+  repeated EmbedResponse embeddings = 1;
+}
