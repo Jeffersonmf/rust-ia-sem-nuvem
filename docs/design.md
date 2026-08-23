@@ -1,118 +1,121 @@
 # Design
 
-## Visão geral
+## Overview
 
 ```
 ┌────────────┐   gRPC   ┌────────────┐   gRPC     ┌──────────────┐
 │   Cline /   │ ───────▶ │            │ ─────────▶ │              │
-│ agente MCP  │   MCP    │   Search   │  Embed/    │   Embedder   │
+│ MCP agent   │   MCP    │   Search   │  Embed/    │   Embedder   │
 │             │ ───────▶ │  (:50052   │  EmbedBatch│  (:50051)    │
 └────────────┘   :8000   │   :8000)   │            │  fastembed/  │
-                          │  índice em │            │  ONNX local  │
-                          │  memória   │            └──────────────┘
+                          │  in-memory │            │  local ONNX  │
+                          │  index     │            └──────────────┘
                           └────────────┘
 ```
 
-Dois binários, um workspace Cargo, um contrato (`proto/`) compartilhado.
-`embedder` não sabe nada sobre vault, índice ou MCP: só transforma texto
-em vetor. `search` não sabe nada sobre ONNX/fastembed: só chama
-`Embedder` via `EmbedderHandle` e faz a matemática de similaridade.
+Two binaries, one Cargo workspace, one shared contract (`proto/`).
+`embedder` knows nothing about the vault, the index, or MCP: it only
+turns text into vectors. `search` knows nothing about ONNX/fastembed: it
+only calls `Embedder` via `EmbedderHandle` and performs the similarity
+math.
 
-## Por que dois serviços, não um binário só
+## Why two services, not a single binary
 
-Separar `embedder` de `search` não é só "porque microsserviços". A
-motivação é concreta: `embedder` é CPU-bound e tem um custo de boot fixo
-alto (carregar o modelo ONNX), enquanto `search` é leve e stateless em
-relação a isso. Em produção, `embedder` escalaria por réplicas
-CPU-otimizadas (talvez com GPU), e `search` escalaria por réplicas de
-memória (o índice vive em RAM): dois perfis de recurso diferentes, dois
-ciclos de deploy diferentes (trocar de modelo de embedding não deveria
-exigir redeploy do índice de busca).
+Separating `embedder` from `search` is not just "because
+microservices". The motivation is concrete: `embedder` is CPU-bound and
+has a high fixed boot cost (loading the ONNX model), while `search` is
+lightweight and stateless with respect to that cost. In production,
+`embedder` would scale via CPU-optimized replicas (possibly with GPU),
+and `search` would scale via memory-optimized replicas (the index lives
+in RAM): two different resource profiles, two different deployment
+cycles (swapping the embedding model should not require redeploying the
+search index).
 
-## Por que gRPC internamente e MCP na borda
+## Why gRPC internally and MCP at the edge
 
-Ver `docs/trade-offs.md` para a decisão completa. Resumo: gRPC é para
-comunicação serviço-a-serviço (contrato tipado via `.proto`, sem
-ambiguidade); MCP é para um *agente de IA* descobrir e invocar
-capacidades dinamicamente. `search` expõe as duas fachadas sobre o
-**mesmo** `VectorIndex`/`EmbedderHandle` (`src/service.rs` para gRPC,
-`src/mcp.rs` para MCP): não há dois índices, não há lógica duplicada.
+See `docs/trade-offs.md` for the full decision. Summary: gRPC is for
+service-to-service communication (typed contract via `.proto`, no
+ambiguity); MCP is for an AI agent to discover and invoke capabilities
+dynamically. `search` exposes both facades over the same
+`VectorIndex`/`EmbedderHandle` (`src/service.rs` for gRPC, `src/mcp.rs`
+for MCP): there is no duplicate index and no duplicated logic.
 
-## Indexação (lote) vs busca (unitária): throughput vs latência
+## Indexing (batch) vs. search (single): throughput vs. latency
 
 ```rust
-// boot: embeda o vault inteiro numa chamada, throughput importa
+// boot: embed the whole vault in one call, throughput matters
 let vectors = embedder.embed_many(contents).await?;
 
-// por query: embeda um texto, latência importa
+// per query: embed one piece of text, latency matters
 let query_vector = self.embedder.embed_one(req.query).await?;
 ```
 
-`EmbedBatch` (gRPC) e o batching interno do `fastembed` existem
-justamente para isso: indexar N notas de uma vez é mais eficiente que N
-chamadas sequenciais (menos overhead de rede/serialização, e o modelo
-processa em lote de forma mais eficiente que texto a texto). Buscar é o
-caminho inverso: uma query por vez, onde cortar latência da primeira
-resposta importa mais que otimizar por lote.
+`EmbedBatch` (gRPC) and `fastembed`'s internal batching exist precisely
+for this: indexing N notes at once is more efficient than N sequential
+calls (less network/serialization overhead, and the model processes a
+batch more efficiently than text one at a time). Searching is the
+reverse path: one query at a time, where cutting first-response latency
+matters more than optimizing for batch throughput.
 
-## Paralelismo no índice (Rayon)
+## Parallelism in the index (Rayon)
 
-`VectorIndex::search` (`src/index.rs`) calcula similaridade de cosseno
-contra **todas** as notas indexadas em paralelo via `par_iter()`, depois
-ordena e corta para o `top_k`. Correto e simples: busca exata, sem
-aproximação, sobre um vault de escala pessoal/de equipe (dezenas a
-poucos milhares de notas). Ver `docs/trade-offs.md` sobre por que isso é
-uma escolha deliberada, não ausência de HNSW.
+`VectorIndex::search` (`src/index.rs`) computes cosine similarity
+against all indexed notes in parallel via `par_iter()`, then sorts and
+truncates to `top_k`. Correct and simple: exact search, no
+approximation, over a personal- or team-scale vault (tens to a few
+thousand notes). See `docs/trade-offs.md` on why this is a deliberate
+choice, not the absence of HNSW.
 
-## Boot: readiness gate e auto-detecção de dimensão
+## Boot: readiness gate and dimension auto-detection
 
-Padrões copiados de propósito do demo original em Go
+Patterns deliberately copied from the original Go demo
 (`kronk-tech-demo-golangsp/mcp_vault/cmd/smart/main.go`):
 
-1. **Auto-detecção de dimensão** (`EmbedderHandle::probe_dimensions`):
-   embeda um texto de sonda no boot para descobrir a dimensão do vetor
-   do modelo, em vez de fixar `384` em código. Trocar o modelo do
-   Embedder não exige mudar uma linha do `Search`.
-2. **Readiness gate**: toda a indexação do vault acontece **antes** do
-   bind das portas gRPC/MCP (`main.rs`, `index_vault` roda antes de
-   `Server::builder()...serve(...)`). Nenhuma requisição é aceita contra
-   um índice parcialmente populado.
-3. **Retry no boot** (`wait_for_embedder`): diferente do demo original
-   (onde os dois processos sempre subiam na mesma máquina, na mesma
-   ordem, manualmente), aqui `search` tolera o `Embedder` ainda não
-   estar pronto. Relevante em `docker compose up`, onde não há garantia
-   de ordem de prontidão entre containers, só de ordem de start.
+1. **Dimension auto-detection** (`EmbedderHandle::probe_dimensions`):
+   embeds a probe text at boot to discover the model's vector
+   dimension, instead of hardcoding `384`. Swapping the Embedder's
+   model does not require changing a line of `Search`.
+2. **Readiness gate**: all vault indexing happens **before** binding
+   the gRPC/MCP ports (`main.rs`, `index_vault` runs before
+   `Server::builder()...serve(...)`). No request is accepted against a
+   partially populated index.
+3. **Boot retry** (`wait_for_embedder`): unlike the original demo
+   (where both processes always started on the same machine, in the
+   same order, manually), `search` here tolerates the `Embedder` not
+   being ready yet. Relevant under `docker compose up`, where there is
+   no guarantee of readiness order between containers, only of start
+   order.
 
-## Observabilidade: `StreamMetrics` e hdrhistogram
+## Observability: `StreamMetrics` and hdrhistogram
 
-Ver `src/metrics.rs`. Contadores atômicos e histograma de latência
-(`hdrhistogram`, não um `Vec` de amostras) expostos tanto por uma RPC
-server-streaming dedicada (`StreamMetrics`, empurra um snapshot a cada
-intervalo) quanto, implicitamente, disponíveis para scraping tradicional
-se um exportador Prometheus fosse adicionado depois. A escolha de
-`hdrhistogram` já deixa esse caminho aberto sem retrabalho.
+See `src/metrics.rs`. Atomic counters and a latency histogram
+(`hdrhistogram`, not a `Vec` of samples) exposed both by a dedicated
+server-streaming RPC (`StreamMetrics`, pushing a snapshot on each
+interval) and, implicitly, available for traditional scraping if a
+Prometheus exporter were added later. The choice of `hdrhistogram`
+already leaves that path open without rework.
 
-## Testes: quatro camadas, sem mock do modelo
+## Tests: four layers, no model mock
 
-Ver `search/tests/`. Todos os testes de integração sobem o `Embedder`
-**real** (modelo ONNX real, carregado uma vez por binário de teste via
-`OnceLock` e thread dedicada; ver comentário em `tests/support/mod.rs`),
-nunca um double/mock do modelo de embeddings. As quatro camadas:
+See `search/tests/`. All integration tests bring up the real `Embedder`
+(real ONNX model, loaded once per test binary via `OnceLock` plus a
+dedicated thread; see the comment in `tests/support/mod.rs`), never a
+double/mock of the embedding model. The four layers:
 
-1. **Unitário** (`src/*.rs`): domínio puro (cosseno, parsing de vault,
-   percentis de métricas).
-2. **Golden retrieval** (`golden_retrieval_test.rs`): queries em
-   linguagem natural, sem palavras literais do título, encontram a nota
-   certa.
-3. **Benchmark de redução de tokens** (`token_reduction_test.rs`):
-   replica a métrica central do talk original.
-4. **MCP end-to-end** (`mcp_test.rs`): um client HTTP genérico
-   (`reqwest`, não a lib `rmcp` do lado servidor) fala o protocolo real
+1. **Unit** (`src/*.rs`): pure domain logic (cosine similarity, vault
+   parsing, metric percentiles).
+2. **Golden retrieval** (`golden_retrieval_test.rs`): natural-language
+   queries, with no literal words from the title, find the correct
+   note.
+3. **Token-reduction benchmark** (`token_reduction_test.rs`): replicates
+   the central metric from the original talk.
+4. **MCP end-to-end** (`mcp_test.rs`): a generic HTTP client (`reqwest`,
+   not the server-side `rmcp` library) speaks the real protocol
    (`initialize`, `tools/list`, `tools/call`).
 
-## Empacotamento: dois Dockerfiles, duas estratégias
+## Packaging: two Dockerfiles, two strategies
 
-`search/Dockerfile` segue o padrão dos outros dois projetos deste
-portfólio (musl estático para `scratch`, ~8.5MB). `embedder/Dockerfile`
-**não pode** seguir o mesmo padrão. Motivo técnico real, não preferência,
-documentado em `docs/trade-offs.md`.
+`search/Dockerfile` follows the same pattern as the other two projects
+in this portfolio (static musl for `scratch`, ~8.5MB). `embedder/Dockerfile`
+cannot follow the same pattern. Real technical reason, not preference,
+documented in `docs/trade-offs.md`.

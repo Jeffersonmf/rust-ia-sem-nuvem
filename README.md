@@ -1,4 +1,4 @@
-# 🧠 IA sem Nuvem, em Rust
+# 🧠 Cloud-Free AI, in Rust
 
 ![Rust](https://img.shields.io/badge/rust-1.97%2B-orange.svg?logo=rust)
 ![Tests](https://img.shields.io/badge/tests-22%20passing-brightgreen.svg)
@@ -7,77 +7,77 @@
 ![MCP](https://img.shields.io/badge/MCP-Cline%20compatible-9cf.svg)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey.svg)
 
-**Autor:** [Jefferson Marchetti](mailto:jeffersonm.ferreira@gmail.com)
-**Talk original:** [IA sem Nuvem em Golang, GolangSP (YouTube)](https://www.youtube.com/watch?v=hKJ-kUwpsgw)
+**Author:** [Jefferson Marchetti](mailto:jeffersonm.ferreira@gmail.com)
+**Original talk:** ["IA sem Nuvem em Golang", GolangSP (YouTube)](https://www.youtube.com/watch?v=hKJ-kUwpsgw)
 
-## Visão geral
+## Overview
 
-Sistema de busca semântica local sobre uma base de notas em Markdown, sem
-dependência de serviços de IA em nuvem. A solução é composta por dois
-microsserviços em Rust que se comunicam via gRPC e expõem uma ferramenta
-MCP (Model Context Protocol) para uso com agentes de codificação como o
-Cline.
+Local semantic search system over a Markdown notes base, with no
+dependency on cloud AI services. The solution is composed of two Rust
+microservices that communicate over gRPC and expose an MCP (Model
+Context Protocol) tool for use with coding agents such as Cline.
 
-O projeto é a reimplementação em Rust da arquitetura apresentada na talk
-["IA sem Nuvem em Golang"](https://www.youtube.com/watch?v=hKJ-kUwpsgw)
-(comunidade GolangSP, junho de 2026). A talk demonstrou, usando o
-framework [Kronk](https://github.com/ardanlabs/kronk) em Go, a diferença
-entre um servidor MCP que retorna todo o conteúdo de uma base de
-conhecimento e um servidor que retorna apenas os trechos relevantes para
-uma consulta: aproximadamente 47 mil tokens contra 4 mil, com a mesma
-qualidade de resposta. Este projeto reproduz a mesma arquitetura como um
-sistema em Rust, com foco em comunicação entre serviços via gRPC,
-alocação de memória controlada e alto throughput.
+This project is the Rust reimplementation of the architecture presented
+in the talk ["IA sem Nuvem em Golang"](https://www.youtube.com/watch?v=hKJ-kUwpsgw)
+("Cloud-Free AI in Golang", GolangSP community, June 2026). The talk
+demonstrated, using the [Kronk](https://github.com/ardanlabs/kronk)
+framework in Go, the difference between an MCP server that returns the
+entire content of a knowledge base and one that returns only the
+relevant excerpts for a query: approximately 47,000 tokens versus 4,000,
+with the same response quality. This project reproduces the same
+architecture as a Rust system, with a focus on inter-service
+communication over gRPC, controlled memory allocation, and high
+throughput.
 
-## Funcionalidades
+## Features
 
-- Geração de embeddings local via ONNX (`fastembed`), sem chamadas a APIs externas.
-- Índice vetorial em memória, com busca por similaridade de cosseno paralelizada (Rayon).
-- Comunicação entre serviços via gRPC, com contrato definido em Protocol Buffers.
-- RPC de streaming para métricas de latência e throughput (percentis via `hdrhistogram`).
-- Integração com agentes de codificação via MCP, com suporte testado ao Cline.
-- Suíte de testes automatizados executada contra o modelo de embeddings real, sem mocks.
-- Imagens Docker por serviço, com builds multi-stage.
+- Local embedding generation via ONNX (`fastembed`), with no external API calls.
+- In-memory vector index, with cosine-similarity search parallelized (Rayon).
+- Inter-service communication over gRPC, with a contract defined in Protocol Buffers.
+- Streaming RPC for latency and throughput metrics (percentiles via `hdrhistogram`).
+- Integration with coding agents via MCP, with tested support for Cline.
+- Automated test suite run against the real embedding model, no mocks.
+- Per-service Docker images, with multi-stage builds.
 
-## Arquitetura
+## Architecture
 
 ```mermaid
 flowchart TD
-    User(["Desenvolvedor\n(VS Code)"])
+    User(["Developer\n(VS Code)"])
     Cline["Cline"]
-    Search["search\ngRPC :50052 · MCP :8000/mcp\níndice vetorial em memória"]
-    Embedder["embedder\ngRPC :50051\nfastembed / ONNX local"]
-    Vault["vault-fixture/tasks\nnotas Markdown"]
+    Search["search\ngRPC :50052 · MCP :8000/mcp\nin-memory vector index"]
+    Embedder["embedder\ngRPC :50051\nfastembed / local ONNX"]
+    Vault["vault-fixture/tasks\nMarkdown notes"]
 
-    User -->|"tarefa de código"| Cline
+    User -->|"coding task"| Cline
     Cline -->|"MCP: search_vault(query)"| Search
     Search -->|"gRPC: Embed / EmbedBatch"| Embedder
-    Search -->|"boot: indexação"| Vault
+    Search -->|"boot: indexing"| Vault
 
     style Search fill:#51cf66,color:#fff
     style Embedder fill:#339af0,color:#fff
 ```
 
-| Serviço | Responsabilidade | Portas |
+| Service | Responsibility | Ports |
 |---|---|---|
-| `embedder` | Geração de embeddings via modelo ONNX local | gRPC 50051 |
-| `search` | Indexação, busca vetorial, API gRPC e servidor MCP | gRPC 50052, MCP 8000 |
+| `embedder` | Embedding generation via local ONNX model | gRPC 50051 |
+| `search` | Indexing, vector search, gRPC API, and MCP server | gRPC 50052, MCP 8000 |
 
-Documentação detalhada de arquitetura em [`docs/design.md`](./docs/design.md).
+Detailed architecture documentation in [`docs/design.md`](./docs/design.md).
 
-## Requisitos
+## Requirements
 
 - Rust 1.97+
-- `protoc` (Protocol Buffers compiler): `brew install protobuf` ou `apt install protobuf-compiler`
-- Docker (opcional, para execução via containers)
+- `protoc` (Protocol Buffers compiler): `brew install protobuf` or `apt install protobuf-compiler`
+- Docker (optional, for container execution)
 
-## Como executar
+## Running
 
-### Localmente
+### Locally
 
 ```bash
-make run-embedder    # sobe o Embedder (porta 50051)
-make run-search       # sobe o Search, indexando vault-fixture/tasks (50052 gRPC / 8000 MCP)
+make run-embedder    # starts the Embedder (port 50051)
+make run-search       # starts Search, indexing vault-fixture/tasks (50052 gRPC / 8000 MCP)
 ```
 
 ### Via Docker
@@ -86,42 +86,41 @@ make run-search       # sobe o Search, indexando vault-fixture/tasks (50052 gRPC
 make docker-up
 ```
 
-Na primeira execução, o modelo de embeddings (~130MB) é baixado do
-Hugging Face e armazenado em cache local
-(`embedder/.fastembed_cache/`, gitignored). Execuções subsequentes não
-requerem acesso à rede.
+On first run, the embedding model (~130MB) is downloaded from Hugging
+Face and stored in a local cache (`embedder/.fastembed_cache/`,
+gitignored). Subsequent runs require no network access.
 
-## Verificação
+## Verification
 
-### Suíte automatizada
+### Automated suite
 
 ```bash
-git clone <este-repositório> && cd rust-ia-sem-nuvem
+git clone <this-repository> && cd rust-ia-sem-nuvem
 make check
 ```
 
-`make check` executa `cargo fmt --check`, `cargo clippy -D warnings` e os
-22 testes, todos contra o modelo de embeddings real (sem mocks),
-incluindo o golden test de retrieval, o benchmark de redução de tokens e
-o teste MCP end-to-end. Saída esperada:
+`make check` runs `cargo fmt --check`, `cargo clippy -D warnings`, and
+the 22 tests, all against the real embedding model (no mocks), including
+the retrieval golden test, the token-reduction benchmark, and the
+MCP end-to-end test. Expected output:
 
 ```text
-test result: ok. 16 passed; 0 failed   # unitários
+test result: ok. 16 passed; 0 failed   # unit
 test result: ok. 3 passed; 0 failed    # golden retrieval
-test result: ok. 1 passed; 0 failed    # benchmark de redução de tokens
+test result: ok. 1 passed; 0 failed    # token-reduction benchmark
 test result: ok. 1 passed; 0 failed    # MCP end-to-end
 ```
 
-### Verificação manual do MCP
+### Manual MCP verification
 
-Com os serviços em execução (`make docker-up` ou `make run-embedder` +
-`make run-search`), o comando abaixo faz o handshake MCP completo e
-chama a tool `search_vault` diretamente, sem depender do Cline:
+With the services running (`make docker-up` or `make run-embedder` +
+`make run-search`), the command below performs the full MCP handshake
+and calls the `search_vault` tool directly, without depending on Cline:
 
 ```bash
 SESSION_ID=$(curl -sD - -o /dev/null -X POST http://localhost:8000/mcp \
   -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"teste","version":"1.0"}}}' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}' \
   | grep -i "mcp-session-id" | awk '{print $2}' | tr -d '\r')
 
 curl -s -X POST http://localhost:8000/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
@@ -133,9 +132,12 @@ curl -s -X POST http://localhost:8000/mcp -H "Content-Type: application/json" -H
   | grep "^data:" | tail -1 | sed 's/^data: //' | python3 -m json.tool
 ```
 
-Resposta esperada: um JSON com `results` contendo `TASK-001` (a nota
-sobre a race condition no inventário) entre os três primeiros itens,
-cada um com `note_id`, `title`, `snippet` e `score`.
+The query above is in Portuguese because the example vault content
+(`vault-fixture/tasks/`) is written in Portuguese; see
+[Project structure](#project-structure). Expected response: a JSON
+payload with `results` containing `TASK-001` (the note about the
+inventory race condition) among the top three items, each with
+`note_id`, `title`, `snippet`, and `score`.
 
 ### Via Docker
 
@@ -143,119 +145,118 @@ cada um com `note_id`, `title`, `snippet` e `score`.
 make docker-up
 ```
 
-Saída esperada nos logs (`make docker-logs`): `Embedder ouvindo` na
-porta 50051, seguido de `Search (gRPC) ouvindo` na 50052 e `MCP (tool
-search_vault) ouvindo em /mcp` na 8000.
+Expected output in the logs (`make docker-logs`): `Embedder ouvindo` on
+port 50051, followed by `Search (gRPC) ouvindo` on 50052 and `MCP (tool
+search_vault) ouvindo em /mcp` on 8000.
 
-## Integração com o Cline (MCP)
+## Integration with Cline (MCP)
 
-Com os serviços em execução, configure no Cline um servidor MCP do tipo
-**Streamable HTTP** apontando para `http://localhost:8000/mcp`. A
-ferramenta disponibilizada é `search_vault(query, top_k)`, que retorna
-as notas mais relevantes para uma consulta em linguagem natural, em vez
-do vault inteiro.
+With the services running, configure an MCP server in Cline of type
+**Streamable HTTP** pointing to `http://localhost:8000/mcp`. The tool
+exposed is `search_vault(query, top_k)`, which returns the notes most
+relevant to a natural-language query, instead of the entire vault.
 
-Exemplo de prompt: *"usando a tool search_vault, encontre a task sobre
-o bug de concorrência no estoque"*.
+Example prompt (in Portuguese, to match the example vault content):
+*"usando a tool search_vault, encontre a task sobre o bug de
+concorrência no estoque"*.
 
-## Testes
+## Tests
 
-22 testes distribuídos em quatro categorias, todos executados contra o
-modelo de embeddings real (`make test`):
+22 tests across four categories, all run against the real embedding
+model (`make test`):
 
-| Categoria | Quantidade | Cobertura |
+| Category | Count | Coverage |
 |---|---|---|
-| Unitários | 16 | Funções puras de domínio: similaridade de cosseno, parsing de notas, percentis de latência |
-| Qualidade de retrieval | 3 | Consultas em linguagem natural retornam a nota correta, sem depender de palavras-chave literais |
-| Benchmark de redução de contexto | 1 | Mede a redução de tokens entre concatenar o vault inteiro e retornar só os resultados relevantes |
-| Integração MCP | 1 | Protocolo completo (`initialize`, `tools/list`, `tools/call`) via cliente HTTP genérico |
+| Unit | 16 | Pure domain functions: cosine similarity, note parsing, latency percentiles |
+| Retrieval quality | 3 | Natural-language queries return the correct note, without relying on literal keywords |
+| Context-reduction benchmark | 1 | Measures the token reduction between concatenating the whole vault and returning only the relevant results |
+| MCP integration | 1 | Full protocol (`initialize`, `tools/list`, `tools/call`) via a generic HTTP client |
 
-## Resultados
+## Results
 
-Métrica equivalente à apresentada na talk original, medida
-automaticamente pelo teste
+Metric equivalent to the one presented in the original talk, measured
+automatically by the test
 [`token_reduction_test.rs`](./search/tests/token_reduction_test.rs)
-sobre o vault de exemplo (12 notas):
+over the example vault (12 notes):
 
-| Cenário | Tokens estimados | Redução |
+| Scenario | Estimated tokens | Reduction |
 |---|---|---|
-| Vault completo concatenado | ~3.220 | — |
-| Top-3 resultados (documento completo) | ~816 | 74,7% |
-| Resposta da API (snippet truncado) | ~143 | 95,6% |
+| Whole vault concatenated | ~3,220 | — |
+| Top-3 results (full document) | ~816 | 74.7% |
+| API response (truncated snippet) | ~143 | 95.6% |
 
 ## Docker
 
-| Serviço | Imagem base | Motivo | Tamanho |
+| Service | Base image | Reason | Size |
 |---|---|---|---|
-| `search` | `scratch` (binário estático musl) | Sem dependência nativa | 8,5MB |
-| `embedder` | `distroless/cc` (glibc) | onnxruntime depende de libstdc++ | 91MB |
+| `search` | `scratch` (static musl binary) | No native dependency | 8.5MB |
+| `embedder` | `distroless/cc` (glibc) | onnxruntime depends on libstdc++ | 91MB |
 
 ```bash
-make docker-up      # builda e sobe os dois serviços via docker compose
-make docker-logs     # acompanha os logs
-make docker-down     # encerra os containers
+make docker-up      # builds and starts both services via docker compose
+make docker-logs     # follows the logs
+make docker-down     # stops the containers
 ```
 
-## Estrutura do projeto
+## Project structure
 
 ```
-proto/                        contrato .proto compartilhado (embedder.proto, search.proto)
+proto/                        shared .proto contract (embedder.proto, search.proto)
 embedder/
-  src/model.rs                 carregamento do modelo (fastembed/ONNX)
-  src/service.rs                implementação gRPC (spawn_blocking para trabalho CPU-bound)
-  Dockerfile                     builder Debian 12 + OpenSSL vendorizado -> distroless/cc
+  src/model.rs                 model loading (fastembed/ONNX)
+  src/service.rs                 gRPC implementation (spawn_blocking for CPU-bound work)
+  Dockerfile                      Debian 12 builder + vendored OpenSSL -> distroless/cc
 search/
-  src/index.rs                   VectorIndex: busca por cosseno paralela (Rayon)
-  src/embedder_client.rs          client gRPC para o Embedder (auto-detecção de dimensão)
-  src/service.rs                   implementação gRPC (Search, IndexNote, StreamMetrics)
-  src/mcp.rs                        servidor MCP (tool search_vault), sobre o mesmo índice
-  src/vault.rs                       parsing de notas Markdown
-  src/main.rs                         boot: readiness gate, retry, gRPC + MCP no mesmo processo
+  src/index.rs                     VectorIndex: parallel cosine search (Rayon)
+  src/embedder_client.rs             gRPC client for the Embedder (dimension auto-detection)
+  src/service.rs                       gRPC implementation (Search, IndexNote, StreamMetrics)
+  src/mcp.rs                             MCP server (search_vault tool), over the same index
+  src/vault.rs                             Markdown note parsing
+  src/main.rs                               boot: readiness gate, retry, gRPC + MCP in one process
   tests/
-    golden_retrieval_test.rs           qualidade de retrieval, modelo real
-    token_reduction_test.rs             benchmark de redução de contexto
-    mcp_test.rs                          protocolo MCP, ponta a ponta
-  Dockerfile                              builder + musl -> scratch
-vault-fixture/tasks/           12 notas em formato de ticket de engenharia (TASK-XXX.md)
-docker-compose.yml                orquestração dos 2 serviços
+    golden_retrieval_test.rs                 retrieval quality, real model
+    token_reduction_test.rs                    context-reduction benchmark
+    mcp_test.rs                                  MCP protocol, end to end
+  Dockerfile                                      builder + musl -> scratch
+vault-fixture/tasks/           12 notes in engineering-ticket format (TASK-XXX.md, in Portuguese)
+docker-compose.yml                orchestration for both services
 docs/
-  design.md                          arquitetura e decisões de design
-  trade-offs.md                       trade-offs técnicos e alternativas consideradas
-.github/workflows/ci.yml               fmt + clippy + test (modelo real) + docker, por push
+  design.md                          architecture and design decisions
+  trade-offs.md                        technical trade-offs and alternatives considered
+.github/workflows/ci.yml               fmt + clippy + test (real model) + docker, on every push
 ```
 
-## Decisões técnicas
+## Technical decisions
 
-Resumo. Detalhes e alternativas consideradas em
+Summary. Full details and alternatives considered in
 [`docs/trade-offs.md`](./docs/trade-offs.md).
 
-1. **Modelo de embeddings**: BGE-small (384 dimensões). O demo original
-   em Go usa `embeddinggemma-300m` (768 dimensões); a escolha aqui
-   prioriza tamanho de download e tempo de carregamento para a escala
-   deste projeto.
-2. **Busca vetorial**: implementada como busca exata paralela (Rayon),
-   sem estrutura de índice aproximado (HNSW). Adequado para dezenas a
-   centenas de notas; o próprio demo original, na mesma ordem de
-   grandeza, já não se beneficiaria de ANN.
-3. **Protocolo**: gRPC para comunicação interna entre serviços, MCP para
-   integração com agentes de codificação. As duas fachadas operam sobre
-   o mesmo índice.
-4. **Conteúdo de exemplo**: `vault-fixture/` reutiliza o formato de
-   ticket de engenharia do demo original, com nomes de empresa
-   genéricos.
-5. **OpenSSL**: linkado estaticamente (`vendored`) no `embedder`, para
-   evitar dependência de biblioteca dinâmica na imagem de runtime
-   distroless.
-6. **Health check**: não implementado na imagem do `embedder` (imagem
-   `distroless`, sem shell). A resiliência é implementada via retry no
-   boot do `search`.
-7. **Tool-calling em teste manual**: modelos locais menores (testado com
-   `gpt-oss-20b` via Kronk) mostraram confiabilidade inferior a modelos
-   como Claude na orquestração de múltiplas tools simultâneas no Cline.
-   A integração MCP em si foi validada de forma isolada e funciona
-   corretamente; a limitação está na seleção de tool pelo modelo
-   orquestrador, não neste projeto.
+1. **Embedding model**: BGE-small (384 dimensions). The original Go
+   demo uses `embeddinggemma-300m` (768 dimensions); the choice here
+   prioritizes download size and load time for the scale of this
+   project.
+2. **Vector search**: implemented as parallel exact search (Rayon),
+   with no approximate index structure (HNSW). Adequate for tens to
+   hundreds of notes; the original demo, at the same order of
+   magnitude, would not benefit from ANN either.
+3. **Protocol**: gRPC for internal inter-service communication, MCP for
+   integration with coding agents. Both facades operate over the same
+   index.
+4. **Example content**: `vault-fixture/` reuses the engineering-ticket
+   format from the original demo, with generic company names, written
+   in Portuguese.
+5. **OpenSSL**: statically linked (`vendored`) in `embedder`, to avoid
+   a dynamic library dependency in the distroless runtime image.
+6. **Health check**: not implemented in the `embedder` image
+   (`distroless`, no shell). Resilience is implemented via retry on
+   `search` boot instead.
+7. **Tool-calling in manual testing**: smaller local models (tested
+   with `gpt-oss-20b` via Kronk) showed lower reliability than models
+   such as Claude when orchestrating multiple simultaneous tools in
+   Cline. The MCP integration itself was validated in isolation and
+   works correctly; the limitation lies in tool selection by the
+   orchestrating model, not in this project.
 
-## Licença
+## License
 
 [MIT](./LICENSE)

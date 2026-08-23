@@ -1,155 +1,159 @@
-# Trade-offs e suposições
+# Trade-offs and assumptions
 
-## 1. BGE-small-en-v1.5 (384 dim), não `embeddinggemma-300m` (768 dim, usado no demo original)
+## 1. BGE-small-en-v1.5 (384 dim), not `embeddinggemma-300m` (768 dim, used in the original demo)
 
-O demo em Go (`kronk-tech-demo-golangsp`) usa `embeddinggemma-300m-qat-q8_0`
-via Kronk. Aqui uso **BGE-small** via `fastembed-rs`: ~5x menor em disco
-(~130MB vs modelos maiores), carrega em ~100ms (medido, com cache
-quente), e tem qualidade de retrieval competitiva na escala deste
-projeto (vault de dezenas a centenas de notas, validado pelo golden
-test, que bate consistentemente as notas certas). Para um vault muito
-maior, ou um domínio mais especializado onde nuance semântica fina
-importa mais, `embeddinggemma` seria a escolha certa: é uma troca de
-footprint por robustez, não uma limitação técnica do design (o
-`EmbedderHandle` do lado `search` não sabe nem se importa qual modelo o
-`Embedder` usa; a auto-detecção de dimensão existe exatamente para isso).
+The Go demo (`kronk-tech-demo-golangsp`) uses
+`embeddinggemma-300m-qat-q8_0` via Kronk. Here I use **BGE-small** via
+`fastembed-rs`: ~5x smaller on disk (~130MB vs. larger models), loads in
+~100ms (measured, with a warm cache), and has competitive retrieval
+quality at this project's scale (a vault of tens to hundreds of notes,
+validated by the golden test, which consistently surfaces the correct
+notes). For a much larger vault, or a more specialized domain where
+fine semantic nuance matters more, `embeddinggemma` would be the right
+choice: it is a footprint-for-robustness trade-off, not a technical
+limitation of the design (`EmbedderHandle` on the `search` side neither
+knows nor cares which model `Embedder` uses; dimension auto-detection
+exists precisely for this).
 
-## 2. Busca exata paralela (Rayon), não HNSW/DuckDB
+## 2. Parallel exact search (Rayon), not HNSW/DuckDB
 
-O demo original usa DuckDB e a extensão VSS (HNSW). Aqui a busca é
-cosseno exato sobre todas as notas, paralelizado com Rayon. Isso
-**não** é ignorância da técnica: é uma decisão informada pela evidência
-do próprio demo original. O vault de referência (`obsidian_vault/tasks`,
-26 notas) já é da mesma ordem de grandeza deste projeto (vault-fixture,
-12 notas), e nessa escala ANN é over-engineering: busca exata sobre
-algumas centenas a poucos milhares de vetores de 384 dimensões roda em
-frações de milissegundo com paralelismo de dados simples, sem o custo de
-manutenção de um índice aproximado (rebuild, tuning de parâmetros,
-possibilidade de não achar o vizinho mais próximo de verdade). HNSW
-passaria a valer a pena na casa de centenas de milhares de notas; não é
-o caso de um vault de backlog de engenharia ou de notas pessoais.
+The original demo uses DuckDB and the VSS extension (HNSW). Here, search
+is exact cosine similarity over all notes, parallelized with Rayon. This
+is **not** unfamiliarity with the technique: it is a decision informed
+by evidence from the original demo itself. The reference vault
+(`obsidian_vault/tasks`, 26 notes) is already the same order of
+magnitude as this project (vault-fixture, 12 notes), and at this scale
+ANN is over-engineering: exact search over a few hundred to a few
+thousand 384-dimensional vectors runs in fractions of a millisecond
+with simple data parallelism, without the maintenance cost of an
+approximate index (rebuilds, parameter tuning, the possibility of not
+finding the true nearest neighbor). HNSW would start to pay off in the
+hundreds-of-thousands-of-notes range; that is not the case for an
+engineering backlog or personal-notes vault.
 
-## 3. gRPC interno + MCP na borda, não MCP-only ou gRPC-only
+## 3. Internal gRPC plus MCP at the edge, not MCP-only or gRPC-only
 
-Dá pra imaginar as duas alternativas mais simples (só MCP em tudo, ou só
-gRPC em tudo), e as duas seriam erradas para audiências diferentes:
+It is easy to imagine the two simpler alternatives (MCP everywhere, or
+gRPC everywhere), and both would be wrong for different audiences:
 
-- **Só MCP**: MCP é otimizado para o padrão de tool-calling de um agente
-  (schema JSON, uma chamada por vez, sessão HTTP). Usar isso para
-  `search` chamar `embedder` centenas de vezes por segundo, em lote,
-  seria pagar overhead de protocolo desenhado para outro caso de uso.
-- **Só gRPC**: o Cline (e outros agentes: Claude Code, Cursor) não fala
-  gRPC, fala MCP. Sem a fachada MCP, não haveria como reproduzir a
-  demonstração central do talk original ("watch Cline usar o vault via
-  tool call").
+- **MCP only**: MCP is optimized for an agent's tool-calling pattern
+  (JSON schema, one call at a time, HTTP session). Using it for
+  `search` to call `embedder` hundreds of times per second, in batch,
+  would mean paying the overhead of a protocol designed for a different
+  use case.
+- **gRPC only**: Cline (and other agents: Claude Code, Cursor) does not
+  speak gRPC, it speaks MCP. Without the MCP facade, there would be no
+  way to reproduce the original talk's central demonstration ("watch
+  Cline use the vault via a tool call").
 
-Por isso as duas fachadas coexistem sobre o mesmo domínio
-(`VectorIndex`/`EmbedderHandle`) em vez de uma ser reimplementação da
-outra. Ver `src/service.rs` (gRPC) e `src/mcp.rs` (MCP), ambos delgados,
-sem lógica de negócio própria.
+That is why both facades coexist over the same domain
+(`VectorIndex`/`EmbedderHandle`) instead of one being a reimplementation
+of the other. See `src/service.rs` (gRPC) and `src/mcp.rs` (MCP), both
+thin, with no business logic of their own.
 
-## 4. Vault de fixture reaproveita a narrativa "XYZ Company / Consultoria Terceirizada" do demo original
+## 4. The fixture vault reuses the "XYZ Company / Consultoria Terceirizada" narrative from the original demo
 
-`vault-fixture/tasks/` usa o mesmo formato de ticket de engenharia
-(Status/Contexto/Critérios de Aceite/Especificações Técnicas) e a mesma
-história fictícia (empresa fictícia XYZ Company, consultoria fictícia
-Consultoria Terceirizada) do vault do demo original em Go, criada por
-mim para aquele talk e, portanto, livre para reaproveitar. O conteúdo de
-cada task individual foi escrito de novo (não é uma cópia literal do
-vault original), mas a premissa e o formato são deliberadamente os
-mesmos: dá um vault realista, com um "sinal" claro (TASK-001, a race
-condition) em meio a "ruído" de débito técnico genérico. É exatamente a
-estrutura que faz o golden test de retrieval (e o benchmark de redução
-de tokens) significar alguma coisa.
+`vault-fixture/tasks/` uses the same engineering-ticket format
+(Status/Context/Acceptance Criteria/Technical Specification) and the
+same fictional story (fictional company XYZ Company, fictional
+consultancy Consultoria Terceirizada) as the vault in the original Go
+demo, created by me for that talk and therefore free to reuse. Each
+individual task's content was written from scratch (not a literal copy
+of the original vault), but the premise and format are deliberately the
+same: it produces a realistic vault, with a clear "signal" (TASK-001,
+the race condition) amid "noise" of generic technical debt. That is
+exactly the structure that makes the retrieval golden test (and the
+token-reduction benchmark) mean something. The vault content itself is
+in Portuguese, matching the original demo's language.
 
-## 5. `Search` (RPC) devolve snippet truncado; o benchmark de tokens usa o documento inteiro
+## 5. `Search` (RPC) returns a truncated snippet; the token benchmark uses the full document
 
-O campo `snippet` em `SearchResult` (gRPC/MCP) é truncado em ~160
-caracteres: o suficiente para um cliente decidir se o resultado é
-relevante sem pagar o custo de contexto do documento inteiro. O teste
-`token_reduction_test.rs` mede a redução usando o conteúdo **inteiro**
-das notas selecionadas (não os snippets) contra o vault inteiro, usando
-a mesma metodologia do demo original (que retorna documentos completos,
-não snippets), para o número ser comparável. A resposta real da API é
-ainda mais barata que essa comparação, reportada à parte no teste como
-bônus, não como a alegação principal.
+The `snippet` field in `SearchResult` (gRPC/MCP) is truncated to ~160
+characters: enough for a client to decide whether a result is relevant
+without paying the context cost of the entire document. The
+`token_reduction_test.rs` test measures the reduction using the
+**entire** content of the selected notes (not the snippets) against the
+whole vault, using the same methodology as the original demo (which
+returns full documents, not snippets), so the numbers are comparable.
+The API's real response is even cheaper than that comparison, reported
+separately in the test as a bonus, not as the main claim.
 
-## 6. OpenSSL vendorizado no `embedder` (não no `search`)
+## 6. Vendored OpenSSL in `embedder` (not in `search`)
 
-`fastembed`/`hf-hub` (via `ureq`) usam `native-tls`, que em Linux cai
-para OpenSSL do sistema, exigindo `pkg-config`+`libssl-dev` em build-time
-e uma `libssl.so` em runtime. Como a imagem runtime do `embedder` é
-`distroless` (sem gerenciador de pacotes, sem lib dinâmica extra além do
-mínimo), a solução é linkar OpenSSL **estaticamente**: `openssl = {
-version = "0.10", features = ["vendored"] }` no `Cargo.toml` do
-`embedder`, compilado a partir do source no builder (precisa de
-`build-essential`+`perl`, adicionados só no builder, não no runtime). O
-`search` não tem essa dependência (confirmado: `cargo tree
---edges=normal` não mostra `openssl`/`native-tls` na árvore de produção);
-por isso continua no padrão `scratch`/musl mais simples dos outros
-projetos deste portfólio.
+`fastembed`/`hf-hub` (via `ureq`) use `native-tls`, which on Linux falls
+back to the system's OpenSSL, requiring `pkg-config`+`libssl-dev` at
+build time and a `libssl.so` at runtime. Since the `embedder` runtime
+image is `distroless` (no package manager, no extra dynamic library
+beyond the minimum), the solution is to link OpenSSL **statically**:
+`openssl = { version = "0.10", features = ["vendored"] }` in
+`embedder`'s `Cargo.toml`, compiled from source in the builder (requires
+`build-essential`+`perl`, added only to the builder, not the runtime).
+`search` has no such dependency (confirmed: `cargo tree --edges=normal`
+shows no `openssl`/`native-tls` in the production dependency tree),
+which is why it stays on the simpler `scratch`/musl pattern shared with
+the other projects in this portfolio.
 
-## 7. Builder do `embedder` fixado em Debian 12 (bookworm), não "latest"
+## 7. `embedder`'s builder pinned to Debian 12 (bookworm), not "latest"
 
-`rust:1-slim` (sem tag de versão do Debian) já mudou de base para trixie
-(Debian 13). Descoberto na prática: um build feito com esse builder
-produzia um binário exigindo uma GLIBC mais nova do que a runtime image
-(`gcr.io/distroless/cc-debian12`, Debian 12) tem, falhando em runtime com
-`GLIBC_2.38 not found`. Builder e runtime precisam estar na mesma geração
-de Debian quando o binário não é estaticamente linkado contra a libc
-(que não é, aqui: só o OpenSSL e o onnxruntime são estáticos; a glibc em
-si é dinâmica). Fixar `rust:1-slim-bookworm` resolve isso e deixa o
-acoplamento explícito em vez de implícito.
+`rust:1-slim` (with no Debian version tag) has already moved its base to
+trixie (Debian 13). Discovered in practice: a build made with that
+builder produced a binary requiring a newer GLIBC than the runtime image
+(`gcr.io/distroless/cc-debian12`, Debian 12) has, failing at runtime
+with `GLIBC_2.38 not found`. Builder and runtime need to be on the same
+Debian generation when the binary is not statically linked against libc
+(it is not, here: only OpenSSL and onnxruntime are static; glibc itself
+is dynamic). Pinning `rust:1-slim-bookworm` fixes this and makes the
+coupling explicit instead of implicit.
 
-## 8. Sem healthcheck Docker no `embedder`
+## 8. No Docker healthcheck on `embedder`
 
-Imagens `scratch`/`distroless` não têm shell, `curl`, `nc`; não dá para
-escrever um `HEALTHCHECK CMD` de verdade sem inflar a imagem só para
-isso (instalar uma ferramenta de diagnóstico numa imagem cuja tese é
-"superfície mínima" seria contraditório). Em vez de fingir uma
-verificação de prontidão que a imagem não consegue provar de dentro, a
-resiliência foi movida para onde ela é honesta: `search` tenta se
-conectar ao `Embedder` com retry/backoff no próprio boot
-(`wait_for_embedder` em `search/src/main.rs`, até ~30s), um problema real
-de qualquer sistema distribuído com dependência entre serviços, não um
-workaround específico de Docker Compose.
+`scratch`/`distroless` images have no shell, `curl`, or `nc`; there is
+no way to write a real `HEALTHCHECK CMD` without bloating the image just
+for that (installing a diagnostic tool in an image whose whole point is
+"minimal surface" would be contradictory). Instead of faking a readiness
+check the image cannot actually prove from the inside, resilience was
+moved to where it is honest: `search` tries to connect to the
+`Embedder` with retry/backoff at its own boot
+(`wait_for_embedder` in `search/src/main.rs`, up to ~30s), a real
+problem for any distributed system with a dependency between services,
+not a workaround specific to Docker Compose.
 
-## 9. Cache do modelo (`~130MB`) montado como volume, nunca embutido na imagem
+## 9. Model cache (~130MB) mounted as a volume, never baked into the image
 
-Nem a imagem do `embedder` nem o repositório Git carregam os pesos do
-modelo. `docker-compose.yml` monta `./embedder/.fastembed_cache` como
-volume: se vazio, baixa na primeira subida (precisa de rede); se já
-populado (como fica depois de rodar os testes localmente uma vez), a
-subida não faz nenhuma chamada de rede. Mantém a imagem pequena (91MB) e
-o repositório livre de binários grandes versionados.
+Neither the `embedder` image nor the Git repository carries the model
+weights. `docker-compose.yml` mounts `./embedder/.fastembed_cache` as a
+volume: if empty, it downloads on first startup (requires network); if
+already populated (as it is after running the tests locally once),
+startup makes no network calls at all. This keeps the image small
+(91MB) and the repository free of large versioned binaries.
 
-## 10. Confiabilidade de tool-calling em teste manual: gpt-oss-20b local vs. Claude
+## 10. Tool-calling reliability in manual testing: local gpt-oss-20b vs. Claude
 
-Durante testes manuais com o Cline (VS Code), o modelo `gpt-oss-20b-Q8_0`
-(servido localmente via Kronk) apresentou falhas intermitentes ao chamar
-a tool `search_vault` quando o Cline expõe seu toolset completo (leitura
-e escrita de arquivo, execução de comando, MCP, etc.) junto com ela. Duas
-falhas distintas foram observadas em tentativas separadas ("expected
-function-name prefix" e "missing message marker", ambas indicando saída
-malformada do modelo para chamadas de função). Em uma terceira
-tentativa, o modelo ignorou a tool MCP e leu os arquivos do vault
-diretamente pelas tools nativas de arquivo do Cline.
+During manual testing with Cline (VS Code), the `gpt-oss-20b-Q8_0` model
+(served locally via Kronk) showed intermittent failures calling the
+`search_vault` tool when Cline exposes its full toolset (file
+read/write, command execution, MCP, etc.) alongside it. Two distinct
+failures were observed in separate attempts ("expected function-name
+prefix" and "missing message marker", both indicating malformed model
+output for function calls). In a third attempt, the model ignored the
+MCP tool entirely and read the vault files directly via Cline's native
+file tools.
 
-Isolamento da causa: três testes independentes confirmaram que o
-servidor MCP deste projeto responde corretamente, incluindo uma chamada
-direta à API de chat completions do Kronk com uma única tool definida
-(`search_vault`), que retornou um `tool_call` bem formado de primeira. A
-falha ocorre especificamente quando o modelo precisa escolher entre
-muitas tools simultâneas (o toolset completo do Cline mais o MCP), não
-na integração MCP em si.
+Isolating the cause: three independent tests confirmed that this
+project's MCP server responds correctly, including a direct call to
+Kronk's chat-completions API with a single tool defined
+(`search_vault`), which returned a well-formed `tool_call` on the first
+try. The failure occurs specifically when the model has to choose among
+many simultaneous tools (Cline's full toolset plus MCP), not in the MCP
+integration itself.
 
-Conclusão: não é uma limitação deste projeto, e sim uma característica
-observada de modelos locais menores em orquestração de múltiplas tools,
-frente a modelos maiores como Claude. Para testes e demonstrações do
-fluxo completo via Cline, o provider Claude Code (reaproveitando a
-autenticação do Claude Code CLI já instalado, sem custo de API
-adicional) é usado como alternativa validada. Isso não altera a
-arquitetura "sem nuvem" da busca em si: `embedder` e `search` continuam
-rodando inteiramente na máquina local; a variável trocada é só o modelo
-que orquestra a chamada da tool no cliente MCP, componente externo a
-este projeto.
+Conclusion: this is not a limitation of this project, but an observed
+characteristic of smaller local models in multi-tool orchestration,
+relative to larger models such as Claude. For testing and
+demonstrating the full flow via Cline, the Claude Code provider
+(reusing the already-installed Claude Code CLI's authentication, at no
+extra API cost) is used as a validated alternative. This does not
+change the "cloud-free" architecture of the search itself: `embedder`
+and `search` continue running entirely on the local machine; the only
+variable swapped is the model orchestrating the tool call in the MCP
+client, a component external to this project.
