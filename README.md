@@ -91,6 +91,62 @@ Hugging Face e armazenado em cache local
 (`embedder/.fastembed_cache/`, gitignored). Execuções subsequentes não
 requerem acesso à rede.
 
+## Verificação
+
+### Suíte automatizada
+
+```bash
+git clone <este-repositório> && cd rust-ia-sem-nuvem
+make check
+```
+
+`make check` executa `cargo fmt --check`, `cargo clippy -D warnings` e os
+22 testes, todos contra o modelo de embeddings real (sem mocks),
+incluindo o golden test de retrieval, o benchmark de redução de tokens e
+o teste MCP end-to-end. Saída esperada:
+
+```text
+test result: ok. 16 passed; 0 failed   # unitários
+test result: ok. 3 passed; 0 failed    # golden retrieval
+test result: ok. 1 passed; 0 failed    # benchmark de redução de tokens
+test result: ok. 1 passed; 0 failed    # MCP end-to-end
+```
+
+### Verificação manual do MCP
+
+Com os serviços em execução (`make docker-up` ou `make run-embedder` +
+`make run-search`), o comando abaixo faz o handshake MCP completo e
+chama a tool `search_vault` diretamente, sem depender do Cline:
+
+```bash
+SESSION_ID=$(curl -sD - -o /dev/null -X POST http://localhost:8000/mcp \
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"teste","version":"1.0"}}}' \
+  | grep -i "mcp-session-id" | awk '{print $2}' | tr -d '\r')
+
+curl -s -X POST http://localhost:8000/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -H "mcp-session-id: $SESSION_ID" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' > /dev/null
+
+curl -s -X POST http://localhost:8000/mcp -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -H "mcp-session-id: $SESSION_ID" \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_vault","arguments":{"query":"bug de concorrência causando estoque negativo","top_k":3}}}' \
+  | grep "^data:" | tail -1 | sed 's/^data: //' | python3 -m json.tool
+```
+
+Resposta esperada: um JSON com `results` contendo `TASK-001` (a nota
+sobre a race condition no inventário) entre os três primeiros itens,
+cada um com `note_id`, `title`, `snippet` e `score`.
+
+### Via Docker
+
+```bash
+make docker-up
+```
+
+Saída esperada nos logs (`make docker-logs`): `Embedder ouvindo` na
+porta 50051, seguido de `Search (gRPC) ouvindo` na 50052 e `MCP (tool
+search_vault) ouvindo em /mcp` na 8000.
+
 ## Integração com o Cline (MCP)
 
 Com os serviços em execução, configure no Cline um servidor MCP do tipo
